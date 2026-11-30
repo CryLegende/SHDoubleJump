@@ -40,11 +40,11 @@ La console peut utiliser les deux ; `info` demande alors un joueur.
 | `shdoublejump.admin.info` | `/shdoublejump info`. | `op` |
 | `shdoublejump.bypass` | Permet de ne pas être affecté par le double saut (bypass). | `op` |
 | `shdoublejump.infinite` | Permet un nombre infini de sauts. | `op` |
-| `shdoublejump.<n>` | Palier : `n` sauts en l'air (entier, le plus grand compte). Exemple : `shdoublejump.2`. Sans palier, un seul saut en l'air. | personne |
+| `shdoublejump.<n>` | Palier : `n` sauts en l'air (entier, le plus grand compte). Exemple : `shdoublejump.2`. Sans palier, un seul saut en l'air. | `false` |
 
 ## Configuration
 
-Fichiers par défaut, avec des valeurs d'exemple ; `messages.yml` est créé au premier démarrage s'il manque. Cliquez sur un fichier pour l'ouvrir :
+Fichiers par défaut, avec des valeurs d'exemple. `messages.yml` est créé au premier démarrage s'il manque. Cliquez sur un fichier pour l'ouvrir :
 
 <pre>
 plugins/SHDoubleJump/
