@@ -5,7 +5,6 @@ import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -27,20 +26,11 @@ final class Messages {
     }
 
     /**
-     * Lit messages.yml (copié depuis le jar s'il manque) sans rien remplacer en mémoire : une erreur de syntaxe est levée telle quelle.
+     * Lit messages.yml (copié depuis le jar s'il manque, complété par les textes nouveaux du jar) sans rien remplacer
+     * en mémoire : une erreur de syntaxe est levée telle quelle.
      */
     YamlConfiguration read() throws IOException, InvalidConfigurationException {
-        File file = new File(plugin.getDataFolder(), FILE);
-        if (!file.exists()) {
-            plugin.saveResource(FILE, false);
-        }
-        YamlConfiguration loaded = new YamlConfiguration();
-        loaded.load(file);
-        YamlConfiguration defaults = jarDefaults();
-        if (defaults != null) {
-            loaded.setDefaults(defaults);
-        }
-        return loaded;
+        return FichierConfig.charger(plugin, FILE);
     }
 
     /**
@@ -57,7 +47,7 @@ final class Messages {
         try {
             apply(read());
         } catch (IOException | InvalidConfigurationException e) {
-            plugin.getLogger().log(Level.SEVERE, FILE + " illisible, textes du jar utilisés : " + describe(e));
+            plugin.getLogger().log(Level.SEVERE, FILE + " illisible, textes du jar utilisés : " + describe(cause(e)));
             YamlConfiguration fallback = new YamlConfiguration();
             YamlConfiguration defaults = jarDefaults();
             if (defaults != null) {
@@ -94,13 +84,9 @@ final class Messages {
         return text;
     }
 
-    /**
-     * Lit un fichier YAML en mode strict : une erreur de syntaxe est levée au lieu d'être avalée comme le fait reloadConfig().
-     */
-    static YamlConfiguration loadStrict(File file) throws IOException, InvalidConfigurationException {
-        YamlConfiguration loaded = new YamlConfiguration();
-        loaded.load(file);
-        return loaded;
+    /** Erreur de syntaxe d'origine : FichierConfig nomme déjà le fichier dans son message, le fichier est donné à part. */
+    static Exception cause(Exception e) {
+        return e instanceof InvalidConfigurationException && e.getCause() instanceof Exception origin ? origin : e;
     }
 
     /**

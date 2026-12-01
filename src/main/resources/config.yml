@@ -40,11 +40,11 @@ jump:
   # Délai minimum entre double sauts en millisecondes
   delay: 500
   sound:
-    # Nom du son (doit correspondre à une valeur de l'énumération Sound)
+    # Nom du son : clé du jeu (entity.ender_dragon.flap) ou ancien nom en capitales (ENTITY_ENDER_DRAGON_FLAP)
     name: ENTITY_ENDER_DRAGON_FLAP
     volume: 1.0
     pitch: 1.0
   particle:
-    # Nom de la particule (doit correspondre à une valeur de l'énumération Particle)
+    # Nom de la particule : identifiant du jeu (cloud) ou nom en capitales (CLOUD)
     name: CLOUD
     count: 10

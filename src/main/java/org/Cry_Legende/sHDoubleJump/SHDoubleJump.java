@@ -3,12 +3,10 @@ package org.Cry_Legende.sHDoubleJump;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
-import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
@@ -23,12 +21,13 @@ import org.bukkit.permissions.PermissionAttachmentInfo;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.Vector;
 
-import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 
 import com.sk89q.worldedit.math.BlockVector3;
@@ -69,10 +68,12 @@ public class SHDoubleJump extends JavaPlugin implements Listener {
     private volatile String wgZonesMode; // "whitelist" ou "blacklist"
     private volatile double jumpPower;
     private volatile long jumpDelay; // en millisecondes
-    private volatile String soundName;
+    // null : nom inconnu, signalé une fois au chargement
+    private volatile Sound sound;
     private volatile float soundVolume;
     private volatile float soundPitch;
     private volatile String particleName;
+    private volatile Particle particle;
     private volatile int particleCount;
 
     private WorldGuardPlugin wgPlugin;
@@ -81,10 +82,10 @@ public class SHDoubleJump extends JavaPlugin implements Listener {
 
     @Override
     public void onEnable() {
-        saveDefaultConfig();
+        YamlConfiguration config = loadConfigAtStartup();
         messages = new Messages(this);
         messages.loadAtStartup();
-        loadConfiguration();
+        loadConfiguration(config);
 
         // Récupérer WorldGuard si présent
         if (Bukkit.getPluginManager().getPlugin("WorldGuard") != null) {
@@ -115,18 +116,40 @@ public class SHDoubleJump extends JavaPlugin implements Listener {
         }
     }
 
-    private void loadConfiguration() {
-        FileConfiguration config = getConfig();
+    /**
+     * config.yml du dossier du plugin, complété par les options nouvelles du jar. Illisible au démarrage : les valeurs
+     * du jar s'appliquent et l'erreur est écrite dans la console.
+     */
+    private YamlConfiguration loadConfigAtStartup() {
+        try {
+            return FichierConfig.charger(this, "config.yml");
+        } catch (IOException | InvalidConfigurationException e) {
+            getLogger().severe("config.yml illisible, valeurs du jar utilisées : " + Messages.describe(Messages.cause(e)));
+            YamlConfiguration fallback = new YamlConfiguration();
+            try (InputStream in = getResource("config.yml")) {
+                if (in != null) {
+                    fallback.setDefaults(YamlConfiguration.loadConfiguration(new InputStreamReader(in, StandardCharsets.UTF_8)));
+                }
+            } catch (IOException jar) {
+                getLogger().warning("config.yml du jar illisible : " + jar.getMessage());
+            }
+            return fallback;
+        }
+    }
+
+    private void loadConfiguration(FileConfiguration config) {
         worldList = config.getStringList("worlds");
         worldsMode = config.getString("worlds-mode", "whitelist").toLowerCase();
         wgZoneList = config.getStringList("worldguard-zones");
         wgZonesMode = config.getString("worldguard-zones-mode", "whitelist").toLowerCase();
         jumpPower = config.getDouble("jump.power", 1.0);
         jumpDelay = config.getLong("jump.delay", 0);
-        soundName = config.getString("jump.sound.name", "ENTITY_PLAYER_LEVELUP");
+        String soundName = config.getString("jump.sound.name", "ENTITY_PLAYER_LEVELUP");
+        sound = NomsJeu.son(soundName, getLogger(), "config.yml jump.sound.name");
         soundVolume = (float) config.getDouble("jump.sound.volume", 1.0);
         soundPitch = (float) config.getDouble("jump.sound.pitch", 1.0);
         particleName = config.getString("jump.particle.name", "CLOUD");
+        particle = NomsJeu.particule(particleName, getLogger(), "config.yml jump.particle.name");
         particleCount = config.getInt("jump.particle.count", 10);
     }
 
@@ -139,24 +162,20 @@ public class SHDoubleJump extends JavaPlugin implements Listener {
      * configuration reste alors en mémoire. Les joueurs connectés sont réévalués avec les nouveaux mondes et zones.
      */
     String reloadAll() {
-        File config = new File(getDataFolder(), "config.yml");
-        if (!config.exists()) {
-            saveDefaultConfig();
-        }
+        YamlConfiguration loadedConfig;
         try {
-            Messages.loadStrict(config);
+            loadedConfig = FichierConfig.charger(this, "config.yml");
         } catch (IOException | InvalidConfigurationException e) {
-            return "config.yml : " + Messages.describe(e);
+            return "config.yml : " + Messages.describe(Messages.cause(e));
         }
         YamlConfiguration loadedMessages;
         try {
             loadedMessages = messages.read();
         } catch (IOException | InvalidConfigurationException e) {
-            return Messages.FILE + " : " + Messages.describe(e);
+            return Messages.FILE + " : " + Messages.describe(Messages.cause(e));
         }
-        reloadConfig();
         messages.apply(loadedMessages);
-        loadConfiguration();
+        loadConfiguration(loadedConfig);
         for (Player player : Bukkit.getOnlinePlayers()) {
             reevaluate(player);
         }
@@ -359,18 +378,19 @@ public class SHDoubleJump extends JavaPlugin implements Listener {
         direction.setY(jumpPower); // Appliquer la puissance configurée
         player.setVelocity(direction);
 
-        Sound sound = sound(soundName);
+        Sound sound = this.sound;
         if (sound != null) {
             player.getWorld().playSound(player.getLocation(), sound, soundVolume, soundPitch);
-        } else {
-            getLogger().warning("Le son configuré n'existe pas: " + soundName);
         }
 
-        try {
-            Particle particle = Particle.valueOf(particleName.toUpperCase());
-            player.getWorld().spawnParticle(particle, player.getLocation().add(0, 0.1, 0), particleCount);
-        } catch (IllegalArgumentException e) {
-            getLogger().warning("La particule configurée n'existe pas: " + particleName);
+        Particle particle = this.particle;
+        if (particle != null) {
+            try {
+                player.getWorld().spawnParticle(particle, player.getLocation().add(0, 0.1, 0), particleCount);
+            } catch (IllegalArgumentException e) {
+                // Particule qui demande des données (couleur, bloc...) : rien n'est affiché
+                getLogger().warning("La particule configurée n'existe pas: " + particleName);
+            }
         }
 
         lastDoubleJumpTime.put(uuid, now);
@@ -380,21 +400,6 @@ public class SHDoubleJump extends JavaPlugin implements Listener {
             grantFlight(player);
         } else {
             releaseFlight(player);
-        }
-    }
-
-    /** Son lu en config : ancien nom (ENTITY_PLAYER_LEVELUP) ou clé (minecraft:entity.player.levelup). */
-    static Sound sound(String raw) {
-        if (raw == null || raw.isBlank()) return null;
-        String s = raw.trim();
-        if (s.indexOf(':') >= 0 || s.indexOf('.') >= 0) {
-            NamespacedKey key = NamespacedKey.fromString(s.toLowerCase(Locale.ROOT));
-            return key == null ? null : Registry.SOUND_EVENT.get(key);
-        }
-        try {
-            return (Sound) Sound.class.getField(s.toUpperCase(Locale.ROOT)).get(null);
-        } catch (ReflectiveOperationException | ClassCastException e) {
-            return null;
         }
     }
 
